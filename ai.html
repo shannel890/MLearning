@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Debugger Assistant</title>
+    <link rel="stylesheet" href="styles.css">
+    <!-- Load Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+</head>
+<body class="min-h-screen p-4 sm:p-8 flex items-start justify-center">
+
+    <div class="w-full max-w-4xl">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-extrabold text-gray-900 mb-2">
+                MWOKOZI SMART
+            </h1>
+            <p class="text-lg text-gray-500">
+                Input your code or error message. The AI will provide a simple diagnosis and a clear solution.
+            </p>
+        </header>
+        <!-- Navigation -->
+    <nav class="fixed w-full z-50 bg-white/80 backdrop-blur-md border-b border-slate-200 transition-all duration-300" id="navbar">
+        <div class="container"> <!-- Added class for targeting -->
+            <div class="flex justify-between items-center h-20">
+                <a class="brand" onclick="window.scrollTo(0,0)"> <!-- Made clickable link for accessibility -->
+                    <div class="brand-icon">
+                        <i data-lucide="zap" class="w-6 h-6"></i>
+                    </div>
+                    <span class="brand-text">MWOKOZI SMART</span>
+                </a>
+        
+                <!-- Mobile menu button -->
+                <div class="mobile-menu">
+                    <button id="mobile-menu-btn" class="mobile-menu-button">
+                        <i data-lucide="menu" class="mobile-menu-icon"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+        <!-- Input Area -->
+        <div class="bg-white p-6 rounded-xl container-shadow mb-8">
+            <h2 class="text-xl font-semibold text-gray-800 mb-3">Your Code / Error</h2>
+            <textarea
+                id="codeInput"
+                rows="10"
+                class="w-full p-4 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150 font-mono text-sm"
+                placeholder="Paste your code snippet, error message, or a description of the bug here. Example: 'I'm trying to use Python to read a file but I get 'File not found' error: file = open('data.txt', 'r')'"
+            ></textarea>
+            <button
+                id="debugButton"
+                class="mt-4 w-full sm:w-auto px-6 py-3 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition duration-150 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 flex items-center justify-center"
+            >
+                <span id="buttonText">Analyze and Debug</span>
+                <div id="loadingSpinner" class="loading-spinner hidden ml-3"></div>
+            </button>
+        </div>
+
+        <!-- Output Area -->
+        <div id="responseContainer" class="hidden bg-white p-6 rounded-xl container-shadow">
+            <h2 class="text-xl font-semibold text-gray-800 mb-4 border-b pb-2">AI Diagnosis</h2>
+            <div id="aiResponse" class="space-y-6">
+                <!-- AI response will be injected here -->
+            </div>
+        </div>
+
+        <!-- Error Message Box -->
+        <div id="errorBox" class="hidden bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg relative mt-6" role="alert">
+            <strong class="font-bold">Error:</strong>
+            <span id="errorMessage" class="block sm:inline ml-2"></span>
+        </div>
+    </div>
+
+    <script type="module">
+        // Gemini API Configuration
+        const MODEL_NAME = 'gemini-2.5-flash-preview-09-2025';
+        const apiKey = "AIzaSyD4qBjJAcai6Z8EujMTkyjjYOmFHrnlHsQ"; // API key will be provided by the environment
+
+        // DOM Elements
+        const codeInput = document.getElementById('codeInput');
+        const debugButton = document.getElementById('debugButton');
+        const buttonText = document.getElementById('buttonText');
+        const loadingSpinner = document.getElementById('loadingSpinner');
+        const responseContainer = document.getElementById('responseContainer');
+        const aiResponseDiv = document.getElementById('aiResponse');
+        const errorBox = document.getElementById('errorBox');
+        const errorMessageSpan = document.getElementById('errorMessage');
+
+        // This system instruction is crucial for enforcing the required persona:
+        // concise, simple, and structured into PROBLEM, EXPLANATION, and SOLUTION.
+        const systemPrompt = `
+            You are a 'Straight-Edge Debugger' AI. Your single purpose is to analyze code or error messages provided by the user. You must be extremely concise, use only simple, non-jargon language, and structure your response into exactly three distinct sections, formatted using bold Markdown headers.
+            1. **PROBLEM**: (A single, direct sentence identifying the root cause.)
+            2. **EXPLANATION**: (A simple, 2-3 sentence explanation of *why* the problem occurred, using common language.)
+            3. **SOLUTION**: (A clear, actionable, numbered list of steps or a complete, corrected code snippet, formatted in a code block.)
+            Do not include any pleasantries, introductions, or extra commentary outside of these three sections.
+        `;
+
+        /**
+         * Cleans up and formats the raw markdown response into an attractive HTML structure.
+         * @param {string} markdownText - The raw markdown text from the API.
+         */
+        function formatResponseToHTML(markdownText) {
+            // Split the response by bold headers (**HEADER**) for structured display
+            const sections = markdownText.split(/(\*\*PROBLEM\*\*|\*\*EXPLANATION\*\*|\*\*SOLUTION\*\*)/g).filter(Boolean).map(s => s.trim());
+
+            aiResponseDiv.innerHTML = '';
+
+            for (let i = 0; i < sections.length; i++) {
+                const section = sections[i];
+
+                if (section.startsWith('**')) {
+                    // This is a header
+                    const header = section.replace(/\*\*/g, '');
+                    const content = sections[i + 1] || ''; // The content follows the header
+                    i++; // Skip the next item since it's the content
+
+                    // Create the section block
+                    const sectionDiv = document.createElement('div');
+                    sectionDiv.className = 'p-4 rounded-lg';
+
+                    // Set colors based on section type
+                    let headerColor = 'text-gray-900';
+                    let bgColor = 'bg-gray-50';
+
+                    if (header.includes('PROBLEM')) {
+                        headerColor = 'text-red-700';
+                        bgColor = 'bg-red-50';
+                    } else if (header.includes('SOLUTION')) {
+                        headerColor = 'text-green-700';
+                        bgColor = 'bg-green-50';
+                    } else {
+                        headerColor = 'text-indigo-700';
+                        bgColor = 'bg-indigo-50';
+                    }
+
+                    sectionDiv.classList.add(bgColor);
+
+                    // Title
+                    const title = document.createElement('h3');
+                    title.className = `text-lg font-bold ${headerColor} mb-2`;
+                    title.textContent = header;
+                    sectionDiv.appendChild(title);
+
+                    // Content - special handling for code blocks and lists
+                    const contentDiv = document.createElement('div');
+
+                    // Simple markdown to HTML conversion (basic code block and list support)
+                    let htmlContent = content;
+
+                    // 1. Convert code blocks (triple backticks)
+                    htmlContent = htmlContent.replace(/```(\w+)?\n([\s\S]*?)\n```/g, (match, lang, code) => {
+                        const language = lang || 'plaintext';
+                        return `<pre class="bg-gray-800 text-white p-3 rounded-lg overflow-x-auto text-sm my-2"><code class="language-${language}">${code.trim().replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`;
+                    });
+
+                    // 2. Convert numbered lists
+                    htmlContent = htmlContent.replace(/(\n|^)\d+\. (.*)/g, (match, prefix, item) => {
+                        // This is a very simplified list conversion. For complex markdown, a full library is needed.
+                        // Here we just wrap in a paragraph.
+                        return `<p class="ml-4 mt-1">• ${item}</p>`;
+                    });
+
+                    // 3. Simple line breaks
+                    htmlContent = htmlContent.replace(/\n/g, '<br>');
+
+                    contentDiv.innerHTML = htmlContent;
+                    contentDiv.className = 'text-gray-700 text-base';
+                    sectionDiv.appendChild(contentDiv);
+
+                    aiResponseDiv.appendChild(sectionDiv);
+                }
+            }
+        }
+
+        /**
+         * Generic API call function with exponential backoff.
+         */
+        async function fetchWithBackoff(url, options, maxRetries = 5) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) {
+                        // Throw an error if the status is not 2xx
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    return await response.json();
+                } catch (error) {
+                    if (i === maxRetries - 1) {
+                        throw error; // Re-throw if it's the last attempt
+                    }
+                    // Wait for 2^i seconds before retrying
+                    const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        }
+
+
+        /**
+         * Handles the debugging request by calling the Gemini API.
+         */
+        async function runDebuggingAI() {
+            const userQuery = codeInput.value.trim();
+            if (!userQuery) {
+                showError("Please paste your code or error message before running the analysis.");
+                return;
+            }
+
+            // --- UI State: Loading ---
+            debugButton.disabled = true;
+            buttonText.textContent = 'Analyzing...';
+            loadingSpinner.classList.remove('hidden');
+            responseContainer.classList.add('hidden');
+            errorBox.classList.add('hidden');
+            aiResponseDiv.innerHTML = '';
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+
+            const options = {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            };
+
+            try {
+                const result = await fetchWithBackoff(apiUrl, options);
+                
+                const candidate = result.candidates?.[0];
+                const generatedText = candidate?.content?.parts?.[0]?.text;
+
+                if (generatedText) {
+                    formatResponseToHTML(generatedText);
+                    responseContainer.classList.remove('hidden');
+                } else {
+                    throw new Error("API returned no generated text. Check the response for blocks.");
+                }
+
+            } catch (e) {
+                console.error("Gemini API Error:", e);
+                showError(`Failed to get a response from the AI. The API might be unreachable or the request timed out. Details: ${e.message}`);
+            } finally {
+                // --- UI State: Finished ---
+                debugButton.disabled = false;
+                buttonText.textContent = 'Analyze and Debug';
+                loadingSpinner.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Displays an error message in the dedicated box.
+         * @param {string} message - The error message to display.
+         */
+        function showError(message) {
+            errorMessageSpan.textContent = message;
+            errorBox.classList.remove('hidden');
+            responseContainer.classList.add('hidden');
+        }
+
+        // Attach event listener
+        debugButton.addEventListener('click', runDebuggingAI);
+
+    </script>
+</body>
+</html>
